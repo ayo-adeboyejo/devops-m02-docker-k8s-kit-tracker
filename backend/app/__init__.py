@@ -1,7 +1,8 @@
 import logging
+import os
 from datetime import date, datetime
 
-from flask import Flask
+from flask import Flask, send_from_directory
 from flask.json.provider import DefaultJSONProvider
 
 from app.config import Config
@@ -38,4 +39,20 @@ def create_app(config=Config):
     app.register_blueprint(kit.bp)
     app.register_blueprint(checkouts.bp)
 
+    if config.FRONTEND_DIR:
+        serve_frontend(app, config.FRONTEND_DIR)
+
     return app
+
+
+def serve_frontend(app, folder):
+    # Local development only; in containers Nginx serves the frontend
+    folder = os.path.abspath(folder)
+
+    @app.get("/")
+    def frontend_index():
+        return send_from_directory(folder, "index.html")
+
+    @app.get("/<path:filename>")
+    def frontend_file(filename):
+        return send_from_directory(folder, filename)
