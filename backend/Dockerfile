@@ -7,8 +7,10 @@ ENV PIP_NO_CACHE_DIR=1 \
 RUN python -m venv /opt/venv
 ENV PATH="/opt/venv/bin:$PATH"
 
+# Dependencies first: this layer is reused until requirements.txt changes
 COPY requirements.txt .
-RUN pip install -r requirements.txt
+RUN pip install -r requirements.txt \
+ && pip uninstall -y pip
 
 
 # ---------- Stage 2: the runtime image ----------
@@ -21,7 +23,14 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     PATH="/opt/venv/bin:$PATH"
 
-RUN groupadd --system --gid 10001 app \
+RUN apt-get update \
+ && apt-get upgrade -y \
+ && rm -rf /var/lib/apt/lists/*    
+
+# pip is only needed to build; removing it removes its bundled libraries
+# (urllib3, msgpack, pkg_resources) and their vulnerabilities
+RUN python -m pip uninstall -y pip \
+ && groupadd --system --gid 10001 app \
  && useradd --system --uid 10001 --gid app --no-create-home app
 
 COPY --from=builder /opt/venv /opt/venv
