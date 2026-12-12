@@ -1,7 +1,12 @@
-FROM nginxinc/nginx-unprivileged:stable-alpine
+FROM nginx/nginx-unprivileged:1.30-alpine
 
 LABEL org.opencontainers.image.title="kit-tracker-web" \
       org.opencontainers.image.description="Kit Tracker frontend served by Nginx, proxying /api to the backend"
+
+# Apply Alpine security patches released after the base image was built
+USER root
+RUN apk upgrade --no-cache
+USER 101
 
 # Backend address as host:port; override per environment
 ENV API_UPSTREAM=api:5000
