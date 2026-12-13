@@ -15,7 +15,7 @@ kubectl -n kit-tracker create configmap db-init \
   --from-file=init.sql=db/init.sql --dry-run=client -o yaml | kubectl apply -f -
 
 # Only ${ACCOUNT_ID} is substituted, so other $ signs in the manifests stay untouched
-for f in k8s/02-config.yaml k8s/10-postgres.yaml k8s/20-api.yaml k8s/30-web.yaml; do
+for f in k8s/02-config.yaml k8s/10-postgres.yaml k8s/20-api.yaml k8s/30-web.yaml k8s/40-hpa.yaml; do
   envsubst '${ACCOUNT_ID}' < "$f" | kubectl apply -f -
 done
 
