@@ -32,7 +32,7 @@ services:
 
   api:
     build: ./backend
-    image: kit-tracker-api:${API_TAG:-1.0.1}
+    image: kit-tracker-api:${API_TAG:-1.0.2}
     environment:
       DB_HOST: db
       DB_NAME: ${POSTGRES_DB}
@@ -55,7 +55,7 @@ services:
 
   web:
     build: ./frontend
-    image: kit-tracker-web:${WEB_TAG:-1.0.1}
+    image: kit-tracker-web:${WEB_TAG:-1.0.2}
     environment:
       API_UPSTREAM: api:5000
     ports:
