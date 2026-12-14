@@ -27,7 +27,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: api
-          image: ${ACCOUNT_ID}.dkr.ecr.eu-west-2.amazonaws.com/kit-tracker/api:1.0.2
+          image: ${ACCOUNT_ID}.dkr.ecr.eu-west-2.amazonaws.com/kit-tracker/api:1.1.0
           ports:
             - name: http
               containerPort: 5000
@@ -78,9 +78,10 @@ spec:
           resources:
             requests:
               cpu: 100m
-              memory: 128Mi
+              memory: 192Mi
             limits:
-              memory: 256Mi
+              # Argon2 needs 64 MiB per sign-in in progress
+              memory: 512Mi
       volumes:
         - name: tmp
           emptyDir: {}
