@@ -12,7 +12,8 @@ USER 101
 ENV API_UPSTREAM=api:5000
 
 COPY nginx/default.conf.template /etc/nginx/templates/default.conf.template
-COPY nginx/proxy-headers.inc /etc/nginx/conf.d/proxy-headers.inc
+# Outside conf.d, which Kubernetes replaces with an empty writable volume
+COPY nginx/proxy-headers.inc /etc/nginx/snippets/proxy-headers.inc
 COPY index.html styles.css theme.js app.js /usr/share/nginx/html/
 COPY fonts/ /usr/share/nginx/html/fonts/
 
