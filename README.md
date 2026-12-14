@@ -50,7 +50,7 @@ I wanted to solve a real kit-tracking problem in my organisation, and to solidif
 - **Image security:** software composition analysis with Trivy, interpreting and reducing findings, and documenting accepted risk.
 - **Docker Compose:** health-checked start-up ordering, named volumes, environment-based secrets and network segmentation.
 - **Container registries:** private, immutable Amazon ECR repositories with scan on push and lifecycle policies.
-- **AWS foundations:** a VPC with public and private subnets across three AZs, a NAT gateway, security groups, IAM roles, IMDSv2 and Session Manager access with no SSH.
+- **AWS foundations:** a VPC with public and private subnets across three AZs, a regional NAT gateway, security groups, IAM roles, IMDSv2 and Session Manager access with no SSH.
 - **Self-managed Kubernetes:** kubeadm, containerd, Calico VXLAN networking and the ECR credential provider.
 - **Kubernetes workloads:** StatefulSet with persistent EBS storage, Deployments with probes, Services and ConfigMaps.
 - **Secrets and security:** AWS Secrets Manager with the External Secrets Operator, etcd encryption at rest, NetworkPolicies, the `restricted` Pod Security level and a least-privilege database user.
@@ -66,8 +66,8 @@ flowchart LR
     subgraph vpc[VPC 10.0.0.0/16, eu-west-2, three AZs]
       subgraph public[Public subnets 2a, 2b, 2c]
         alb[Application Load Balancer]
-        nat[NAT gateway, 2a]
       end
+      nat[Regional NAT gateway<br/>spans all three AZs]
       subgraph private[Private subnets 2a, 2b, 2c: no public IPs]
         cp[Control plane, 2a<br/>API server, etcd encrypted at rest]
         subgraph workers[Worker 1, 2b and worker 2, 2c]
@@ -104,7 +104,7 @@ flowchart LR
 | Security | Trivy (SCA), Bandit (SAST), ECR scan on push, Pod Security admission (`restricted`), Calico NetworkPolicies, etcd encryption at rest |
 | Secrets | AWS Secrets Manager, External Secrets Operator v2.14 |
 | Registry | Amazon ECR (immutable tags, lifecycle policy) |
-| Cloud | AWS EC2 (`c7i-flex.large`), VPC with NAT gateway, IAM, Systems Manager, EBS, Elastic Load Balancing |
+| Cloud | AWS EC2 (`c7i-flex.large`), VPC with a regional NAT gateway, IAM, Systems Manager, EBS, Elastic Load Balancing |
 | Kubernetes | kubeadm v1.36, containerd 2.2, Calico v3.32 (VXLAN), AWS EBS CSI driver, metrics-server, ECR credential provider |
 | Provisioning | AWS CLI scripts (`infra/`), EC2 user-data and cluster scripts (`cluster/`), `k8s/deploy.sh` |
 
@@ -124,7 +124,7 @@ flowchart LR
 │   ├── 10-ecr.sh             ECR repositories
 │   ├── 15-secrets.sh         Database credentials in Secrets Manager, randomly generated
 │   ├── 20-network.sh         VPC, public and private subnets in three AZs, routing
-│   ├── 21-nat.sh             NAT gateway up | down | status
+│   ├── 21-nat.sh             Regional NAT gateway up | down | status
 │   ├── 30-security-groups.sh Node and ALB security groups
 │   ├── 40-iam.sh             Node IAM role, scoped to one secret
 │   ├── 50-instances.sh       Control plane and workers, one per AZ, self-configuring
@@ -274,9 +274,9 @@ export MY_IP=<your-public-ip>
 | Resource | Design |
 |---|---|
 | VPC | `10.0.0.0/16` in `eu-west-2`, DNS hostnames enabled |
-| Public subnets | `10.0.0.0/24`, `10.0.1.0/24`, `10.0.2.0/24` in 2a, 2b, 2c: the ALB and the NAT gateway only |
+| Public subnets | `10.0.0.0/24`, `10.0.1.0/24`, `10.0.2.0/24` in 2a, 2b, 2c: the ALB only |
 | Private subnets | `10.0.10.0/24`, `10.0.11.0/24`, `10.0.12.0/24` in 2a, 2b, 2c: the nodes, with no public IPs |
-| NAT gateway | One, in 2a, for the nodes' outbound traffic (images, packages, Session Manager). Created and deleted per session to save cost. |
+| NAT gateway | One **regional** NAT gateway for the nodes' outbound traffic (images, packages, Session Manager). It spans all three AZs, so losing one AZ does not cut the others off, and AWS manages its Elastic IPs. Created and deleted per session to save cost. |
 | Nodes | Control plane in 2a, worker 1 in 2b, worker 2 in 2c; `c7i-flex.large` (2 vCPU, 4 GiB), Ubuntu 24.04, 20 GiB encrypted gp3 |
 | Node bootstrap | EC2 user-data reads the node's name from its `Name` tag (instance metadata tags), clones this repository and runs `cluster/node-bootstrap.sh` |
 | Node security group | 6443, 10250, UDP 4789, 5473 open **only between nodes** (the group references itself); 30080 **only from the ALB**; port 22 never opened |
@@ -430,11 +430,10 @@ kubectl delete namespace loadtest            # scales back to 2 after about 2 mi
 
 ## Production Gaps
 
-This environment is built to learn and demonstrate the moving parts at low cost. Private subnets across three AZs, Secrets Manager, NetworkPolicies, the `restricted` Pod Security level and etcd encryption are in place; a production deployment would also change the following:
+This environment is built to learn and demonstrate the moving parts at low cost. Private subnets across three AZs with a regional NAT gateway, Secrets Manager, NetworkPolicies, the `restricted` Pod Security level and etcd encryption are in place; a production deployment would also change the following:
 
 | Area | Here | Production |
 |---|---|---|
-| NAT | One NAT gateway, in 2a; if that AZ fails, every node loses outbound access | One NAT gateway per AZ, or VPC endpoints for ECR, S3, Secrets Manager and Systems Manager |
 | Control plane | Single control-plane node | Three control-plane nodes (stacked etcd) across the AZs, or a managed control plane (EKS) |
 | Traffic | HTTP on port 80, restricted to one IP | HTTPS on 443 with an ACM certificate, a Route 53 domain, optionally AWS WAF; a Gateway API controller for in-cluster routing |
 | Database | Postgres StatefulSet on one EBS volume. An EBS volume lives in one AZ, so the database cannot move if that AZ or its worker fails. | Amazon RDS Multi-AZ, with automated backups, failover and managed password rotation |
@@ -483,7 +482,7 @@ This environment is built to learn and demonstrate the moving parts at low cost.
 
 ## Cost Control and Teardown
 
-The NAT gateway, its Elastic IP and the ALB are billed by the hour even when the nodes are stopped, so they exist only during a working session:
+The NAT gateway and the ALB are billed by the hour even when the nodes are stopped, so they exist only during a working session:
 
 ```bash
 ./infra/session.sh up      # NAT gateway, start the nodes, then the ALB
@@ -499,7 +498,7 @@ kubectl delete namespace kit-tracker        # on the control plane
 ./infra/99-teardown.sh                      # workstation; add --include-ecr to delete the images too
 ```
 
-It deletes everything tagged `Project=kit-tracker` in reverse order of creation: the ALB and target group, instances, leftover CSI volumes, the NAT gateway and Elastic IP, the secret, the IAM role, and the VPC with its security groups, subnets, route tables and internet gateway. It asks for confirmation first.
+It deletes everything tagged `Project=kit-tracker` in reverse order of creation: the ALB and target group, instances, leftover CSI volumes, the NAT gateway, the secret, the IAM role, and the VPC with its security groups, subnets, route tables and internet gateway. It asks for confirmation first.
 
 ## References
 

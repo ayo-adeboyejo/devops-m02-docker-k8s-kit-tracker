@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Creates or deletes the NAT gateway for the private subnets.
+# Creates or deletes the regional NAT gateway for the private subnets.
 # Usage: ./infra/21-nat.sh up | down | status
 set -euo pipefail
 cd "$(dirname "$0")"
@@ -11,23 +11,14 @@ nat_id() {
     --filter "Name=tag:Name,Values=$NAT_NAME" "Name=state,Values=pending,available" \
     --query 'NatGateways[0].NatGatewayId' --output text
 }
-eip_alloc() {
-  aws ec2 describe-addresses --filters "Name=tag:Name,Values=$NAT_NAME-eip" \
-    --query 'Addresses[0].AllocationId' --output text
-}
 
 case "${1:-}" in
   up)
-    : "${PUBLIC_SUBNET_A:?Run 20-network.sh first}" "${PRIVATE_RT_ID:?}"
+    : "${VPC_ID:?Run 20-network.sh first}" "${PRIVATE_RT_ID:?}"
     NAT_ID=$(nat_id)
     if [ "$NAT_ID" = "None" ]; then
-      # Reuse an existing Elastic IP if there is one
-      ALLOC_ID=$(eip_alloc)
-      if [ "$ALLOC_ID" = "None" ]; then
-        ALLOC_ID=$(aws ec2 allocate-address --domain vpc \
-          --tag-specifications "$(tags elastic-ip "$NAT_NAME-eip")" --query AllocationId --output text)
-      fi
-      NAT_ID=$(aws ec2 create-nat-gateway --subnet-id "$PUBLIC_SUBNET_A" --allocation-id "$ALLOC_ID" \
+      # Regional mode: one gateway across all AZs, Elastic IPs managed by AWS
+      NAT_ID=$(aws ec2 create-nat-gateway --vpc-id "$VPC_ID" --availability-mode regional \
         --tag-specifications "$(tags natgateway "$NAT_NAME")" --query NatGateway.NatGatewayId --output text)
     fi
     echo "Waiting for $NAT_ID to become available..."
@@ -48,11 +39,11 @@ case "${1:-}" in
     if [ -n "${PRIVATE_RT_ID:-}" ]; then
       aws ec2 delete-route --route-table-id "$PRIVATE_RT_ID" --destination-cidr-block 0.0.0.0/0 2>/dev/null || true
     fi
-    ALLOC_ID=$(eip_alloc)
-    if [ "$ALLOC_ID" != "None" ]; then
-      aws ec2 release-address --allocation-id "$ALLOC_ID"
-    fi
-    echo "NAT gateway and Elastic IP removed"
+    echo "NAT gateway removed"
+
+    # Unassociated Elastic IPs are billed
+    aws ec2 describe-addresses --query 'Addresses[?AssociationId==null].[AllocationId,PublicIp]' --output text \
+      | while read -r alloc ip; do echo "Warning: unassociated Elastic IP $ip ($alloc)"; done
     ;;
   status)
     NAT_ID=$(nat_id)
