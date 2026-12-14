@@ -50,12 +50,12 @@ server {
     location ~ ^/api/auth/(login|signup)$ {
         limit_req zone=auth burst=5 nodelay;
         proxy_pass http://api;
-        include /etc/nginx/conf.d/proxy-headers.inc;
+        include /etc/nginx/snippets/proxy-headers.inc;
     }
 
     location /api/ {
         proxy_pass http://api;
-        include /etc/nginx/conf.d/proxy-headers.inc;
+        include /etc/nginx/snippets/proxy-headers.inc;
     }
 
     # Used by the status indicator in the footer
