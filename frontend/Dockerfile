@@ -12,6 +12,8 @@ USER 101
 ENV API_UPSTREAM=api:5000
 
 COPY nginx/default.conf.template /etc/nginx/templates/default.conf.template
-COPY index.html styles.css app.js /usr/share/nginx/html/
+COPY nginx/proxy-headers.inc /etc/nginx/conf.d/proxy-headers.inc
+COPY index.html styles.css theme.js app.js /usr/share/nginx/html/
+COPY fonts/ /usr/share/nginx/html/fonts/
 
 EXPOSE 8080

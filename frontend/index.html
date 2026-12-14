@@ -3,86 +3,30 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
   <title>Kit Tracker</title>
+  <link rel="preload" href="fonts/figtree.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="styles.css">
+  <!-- Loaded before the page renders so it never flashes the wrong theme -->
+  <script src="theme.js"></script>
+  <script src="app.js" defer></script>
 </head>
 <body>
-  <header class="topbar">
-    <h1>Kit Tracker</h1>
-    <span id="status" class="status">Checking…</span>
-  </header>
+  <div id="app"></div>
 
-  <nav class="tabs" role="tablist">
-    <button class="tab active" data-tab="kit">Kit</button>
-    <button class="tab" data-tab="checkouts">Checkouts</button>
-    <button class="tab" data-tab="productions">Productions</button>
-    <button class="tab" data-tab="crew">Crew</button>
-  </nav>
-
-  <main>
-    <div id="message" class="message" hidden></div>
-
-    <section id="tab-kit" class="panel">
-      <div class="toolbar">
-        <select id="kit-category">
-          <option value="">All categories</option>
-          <option>camera</option><option>audio</option><option>lighting</option>
-          <option>computing</option><option>comms</option><option>other</option>
-        </select>
-        <select id="kit-status">
-          <option value="">All statuses</option>
-          <option value="available">available</option>
-          <option value="checked_out">checked out</option>
-          <option value="in_repair">in repair</option>
-          <option value="retired">retired</option>
-        </select>
-        <button class="primary" id="add-kit">Add kit</button>
-      </div>
-      <table>
-        <thead><tr><th>Asset tag</th><th>Name</th><th>Category</th><th>Status</th><th>With</th><th></th></tr></thead>
-        <tbody id="kit-rows"></tbody>
-      </table>
-    </section>
-
-    <section id="tab-checkouts" class="panel" hidden>
-      <div class="toolbar">
-        <label><input type="checkbox" id="checkouts-open" checked> Open only</label>
-      </div>
-      <table>
-        <thead><tr><th>Asset tag</th><th>Item</th><th>Crew</th><th>Production</th><th>Out</th><th>Due back</th><th>Returned</th><th>Notes</th><th></th></tr></thead>
-        <tbody id="checkout-rows"></tbody>
-      </table>
-    </section>
-
-    <section id="tab-productions" class="panel" hidden>
-      <div class="toolbar"><button class="primary" id="add-production">Add production</button></div>
-      <table>
-        <thead><tr><th>Name</th><th>Start</th><th>End</th><th></th></tr></thead>
-        <tbody id="production-rows"></tbody>
-      </table>
-    </section>
-
-    <section id="tab-crew" class="panel" hidden>
-      <div class="toolbar"><button class="primary" id="add-crew">Add crew member</button></div>
-      <table>
-        <thead><tr><th>Name</th><th>Role</th><th>Email</th><th>Status</th><th></th></tr></thead>
-        <tbody id="crew-rows"></tbody>
-      </table>
-    </section>
-  </main>
-
-  <dialog id="dialog">
-    <form id="dialog-form" method="dialog">
+  <dialog id="dialog" aria-labelledby="dialog-title">
+    <form id="dialog-form" method="dialog" novalidate>
       <h2 id="dialog-title"></h2>
+      <p id="dialog-text" hidden></p>
       <div id="dialog-fields"></div>
-      <p id="dialog-error" class="error" hidden></p>
+      <p id="dialog-error" class="form-error" role="alert" hidden></p>
       <div class="dialog-actions">
-        <button type="button" id="dialog-cancel">Cancel</button>
-        <button type="submit" class="primary">Save</button>
+        <button type="button" class="btn btn-ghost" id="dialog-cancel">Cancel</button>
+        <button type="submit" class="btn btn-primary" id="dialog-submit">Save</button>
       </div>
     </form>
   </dialog>
 
-  <script src="app.js"></script>
+  <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
 </body>
 </html>

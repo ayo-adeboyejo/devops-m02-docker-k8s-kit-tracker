@@ -32,7 +32,10 @@ def create_app(config=Config):
     init_pool(config)
     register_error_handlers(app)
 
+    from app import auth
     from app.routes import checkouts, crew, health, kit, productions
+    app.before_request(auth.require_login)
+    app.register_blueprint(auth.bp)
     app.register_blueprint(health.bp)
     app.register_blueprint(productions.bp)
     app.register_blueprint(crew.bp)
