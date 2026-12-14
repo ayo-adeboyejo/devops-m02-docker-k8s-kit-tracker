@@ -113,10 +113,11 @@ flowchart LR
 ```
 .
 ├── backend/                  Flask API and its Dockerfile
-├── frontend/                 Static UI, Nginx config template and Dockerfile
+├── frontend/                 Static UI (landing, sign-in, dashboard), Nginx config and Dockerfile
+│   └── fonts/                Figtree, self-hosted (SIL Open Font License)
 ├── db/
 │   ├── app-user.sh           Creates the API's least-privilege database user (runs first)
-│   └── init.sql              Schema and seed data
+│   └── init.sql              Schema, including users and sessions, and seed data
 ├── compose.yaml              Local three-tier stack
 ├── .env.example              Template for local development only (.env is never committed)
 ├── infra/                    AWS provisioning, run from a workstation with the AWS CLI
@@ -156,8 +157,9 @@ flowchart LR
 
 ## The Application
 
-- **Frontend:** a static HTML, CSS and JavaScript interface served by Nginx. Nginx also proxies `/api/*` and `/readyz` to the backend, so the browser only ever talks to one origin.
-- **Backend:** a Flask REST API with CRUD endpoints for kit, crew and checkouts, plus two health endpoints:
+- **Frontend:** a static HTML, CSS and JavaScript interface served by Nginx: a landing page, sign-up and sign-in, a dashboard, and pages for kit, checkouts, productions and crew, in light and dark themes. Nginx also proxies `/api/*` and `/readyz` to the backend, so the browser only ever talks to one origin.
+- **Accounts:** anyone can create an account, and every account sees the same team data. All `/api/*` routes except `/api/auth/*` return `401` without a valid session.
+- **Backend:** a Flask REST API with CRUD endpoints for kit, crew, productions and checkouts, sign-up, sign-in and sign-out under `/api/auth`, plus two health endpoints:
   - `/healthz` (liveness): the process is running. It does not touch the database.
   - `/readyz` (readiness): the database is reachable. It returns `503` when it is not.
 - **Database:** PostgreSQL, initialised by `db/init.sql` on first start.
@@ -177,7 +179,9 @@ The split between `/healthz` and `/readyz` matters in Kubernetes: a database out
 
 - Based on `nginx/nginx-unprivileged:1.30-alpine`, running as UID 101 on port 8080 (a non-root process cannot bind below 1024). OS packages are upgraded at build time.
 - The backend address comes from the `API_UPSTREAM` environment variable, rendered into the Nginx config at start-up from a template. The same image runs unchanged in Compose and Kubernetes: build once, configure per environment.
-- Security headers, `server_tokens off`, gzip, and an `/nginx-health` endpoint for probes and the load balancer.
+- Security headers, including a strict Content Security Policy (scripts, styles and fonts from the same origin only), `server_tokens off`, gzip, and an `/nginx-health` endpoint for probes and the load balancer.
+- Sign-in and sign-up are rate-limited to 10 attempts a minute per client IP (burst of 5). The client IP is read from `X-Forwarded-For`, trusted only from the VPC and pod network.
+- The Figtree font is served from the image rather than Google Fonts, so no third party sees visitors' IP addresses and the CSP can stay same-origin.
 - No multi-stage build is needed: there is nothing to compile.
 
 ### Database
@@ -205,8 +209,8 @@ The remaining API findings are OS packages with no upstream fix. They were revie
 A clean image scan does not mean a secure application: Trivy reads package versions, not the code or the runtime configuration, which is why the layers above are combined.
 
 ```bash
-trivy image --severity HIGH,CRITICAL kit-tracker-api:1.0.2
-trivy image --severity HIGH,CRITICAL kit-tracker-web:1.0.2
+trivy image --severity HIGH,CRITICAL kit-tracker-api:1.1.0
+trivy image --severity HIGH,CRITICAL kit-tracker-web:1.1.0
 ```
 
 ## Running Locally with Docker Compose
@@ -230,7 +234,7 @@ docker compose down        # keeps the data
 docker compose down -v     # deletes the data volume too
 ```
 
-Init scripts run only when the data volume is empty. After pulling the change that added `app-user.sh`, run `docker compose down -v` once so the database is recreated with the application user.
+Init scripts run only when the data volume is empty. After pulling a change to `db/`, such as the `users` and `sessions` tables added in 1.1.0, run `docker compose down -v` once so the database is recreated. This deletes all data.
 
 ## Publishing Images to Amazon ECR
 
@@ -239,7 +243,7 @@ Repositories are private, with **immutable tags**, scan on push, AES-256 encrypt
 ```bash
 export ACCOUNT_ID=<aws-account-id>
 REGISTRY=$ACCOUNT_ID.dkr.ecr.eu-west-2.amazonaws.com
-VERSION=1.0.2
+VERSION=1.1.0
 SHA=$(git rev-parse --short HEAD)
 
 aws ecr get-login-password --region eu-west-2 | docker login --username AWS --password-stdin "$REGISTRY"
@@ -334,6 +338,15 @@ No `.env` file and no password is needed on the node: credentials come from Secr
 4. Renders `${ACCOUNT_ID}` into the image addresses with `envsubst` (only that variable), so the account ID is never committed, and applies the NetworkPolicies and workloads.
 5. Waits for Postgres, the API and the frontend to finish rolling out.
 
+**Upgrading a running cluster to a release that changes `db/`:** the init scripts run only on an empty volume, so the database has to be recreated. This deletes all data:
+
+```bash
+kubectl -n kit-tracker delete statefulset postgres
+kubectl -n kit-tracker delete pvc data-postgres-0
+./k8s/deploy.sh
+kubectl -n kit-tracker rollout restart deployment/api   # reconnect to the new database
+```
+
 | Manifest | Contents | Key decisions |
 |---|---|---|
 | `10-postgres.yaml` | StatefulSet, headless Service, `volumeClaimTemplate` (5 GiB) | Stable identity (`postgres-0`) and its own disk; runs as UID 999 with `fsGroup`; startup probe allows time for the init scripts |
@@ -377,6 +390,10 @@ The Kubernetes Secret is encrypted in etcd by the API server, so the password is
 | Secrets Manager + IAM scoping | `infra/15-secrets.sh`, `infra/40-iam.sh` | One secret, readable only by the node role |
 | etcd encryption at rest | `cluster/control-plane-init.sh` | Kubernetes Secrets are encrypted before they reach etcd |
 | IMDSv2, encrypted disks | `infra/50-instances.sh` | Blocks SSRF credential theft; data encrypted at rest |
+| Password hashing | `backend/app/auth.py` | Passwords are stored only as Argon2id hashes (64 MiB, 3 passes); minimum 12 characters |
+| Server-side sessions | `backend/app/auth.py`, `db/init.sql` | A random 256-bit token in an `HttpOnly`, `SameSite=Lax` cookie (`Secure` over HTTPS); the database keeps only its SHA-256, so a database leak does not expose live sessions; 7-day expiry; sign-out deletes the session |
+| Sign-in hardening | `backend/app/auth.py`, `frontend/nginx/` | Same message and timing for an unknown email and a wrong password; rate limit at Nginx; JSON-only request bodies, which cross-site forms cannot send |
+| Content Security Policy | `frontend/nginx/default.conf.template` | The page can only load its own scripts, styles and fonts, and cannot be framed |
 
 ## Exposing the App: ALB in front of the NodePort
 
@@ -402,7 +419,7 @@ The load generator runs in its own `loadtest` namespace: the NetworkPolicies adm
 ```bash
 kubectl create namespace loadtest
 kubectl -n loadtest run load --image=busybox:1.37 --restart=Never -- \
-  sh -c 'while true; do wget -q -O /dev/null http://api.kit-tracker:5000/api/kit; done'
+  sh -c 'while true; do wget -q -O /dev/null http://api.kit-tracker:5000/readyz; done'
 kubectl -n kit-tracker get hpa api -w        # replicas rise above 2
 kubectl delete namespace loadtest            # scales back to 2 after about 2 minutes
 ```
@@ -421,7 +438,10 @@ kubectl delete namespace loadtest            # scales back to 2 after about 2 mi
 | Pod Security | `kubectl -n kit-tracker run test --image=busybox:1.37` | Rejected: violates `restricted` |
 | NetworkPolicies | From a web pod, connect to `postgres:5432` | Times out; only the API may reach the database |
 | Least privilege | As the app user, `CREATE TABLE x (id int);` | `permission denied for schema public` |
-| End to end | Browser via the ALB URL | CRUD works |
+| API needs a session | `curl -i http://<alb-dns>/api/kit` | `401 Unauthorized` |
+| Sign-in rate limit | Eight quick `POST /api/auth/login` requests | The 7th and 8th return `429` |
+| Passwords hashed | `SELECT email, left(password_hash, 30) FROM users;` as the superuser | `$argon2id$v=19$m=65536,t=3,p=4`, never the password |
+| End to end | Browser via the ALB URL | Sign up, then CRUD works; sign out returns to the landing page |
 | Self-healing | `kubectl -n kit-tracker delete pod -l app=api` | Replacements created within seconds |
 | Persistence | `kubectl -n kit-tracker delete pod postgres-0` | Same pod name and volume return; data intact |
 | Autoscaling | Load test above | HPA scales `api` out and back in |
@@ -435,7 +455,8 @@ This environment is built to learn and demonstrate the moving parts at low cost.
 | Area | Here | Production |
 |---|---|---|
 | Control plane | Single control-plane node | Three control-plane nodes (stacked etcd) across the AZs, or a managed control plane (EKS) |
-| Traffic | HTTP on port 80, restricted to one IP | HTTPS on 443 with an ACM certificate, a Route 53 domain, optionally AWS WAF; a Gateway API controller for in-cluster routing |
+| Traffic | HTTP on port 80, restricted to one IP. Passwords cross the internet unencrypted, which is acceptable only because the ALB admits one IP. | HTTPS on 443 with an ACM certificate, a Route 53 domain, optionally AWS WAF; a Gateway API controller for in-cluster routing. The session cookie becomes `Secure` automatically once the ALB sends `X-Forwarded-Proto: https`. |
+| Accounts | Open sign-up into one shared team; no email verification or password reset | Invitations or SSO (OIDC), email verification, password reset, and roles |
 | Database | Postgres StatefulSet on one EBS volume. An EBS volume lives in one AZ, so the database cannot move if that AZ or its worker fails. | Amazon RDS Multi-AZ, with automated backups, failover and managed password rotation |
 | Backups | None | Scheduled `pg_dump` or snapshots to encrypted S3, with tested restores |
 | Secret access | Node IAM role: any pod on a node could read the secret | EKS Pod Identity or IRSA, granting the secret to the operator only; etcd encryption keys in AWS KMS |
