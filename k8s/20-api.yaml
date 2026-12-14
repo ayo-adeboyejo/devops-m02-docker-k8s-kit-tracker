@@ -22,6 +22,7 @@ spec:
       securityContext:
         runAsNonRoot: true
         runAsUser: 10001
+        runAsGroup: 10001
         seccompProfile:
           type: RuntimeDefault
       containers:
@@ -41,16 +42,17 @@ spec:
                 secretKeyRef:
                   name: db-credentials
                   key: POSTGRES_DB
+            # Least-privilege application user
             - name: DB_USER
               valueFrom:
                 secretKeyRef:
                   name: db-credentials
-                  key: POSTGRES_USER
+                  key: APP_DB_USER
             - name: DB_PASSWORD
               valueFrom:
                 secretKeyRef:
                   name: db-credentials
-                  key: POSTGRES_PASSWORD
+                  key: APP_DB_PASSWORD
           readinessProbe:
             httpGet:
               path: /readyz
@@ -66,14 +68,22 @@ spec:
             timeoutSeconds: 3
           securityContext:
             allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
             capabilities:
               drop: ["ALL"]
+          volumeMounts:
+            # Gunicorn worker temp files
+            - name: tmp
+              mountPath: /tmp
           resources:
             requests:
               cpu: 100m
               memory: 128Mi
             limits:
               memory: 256Mi
+      volumes:
+        - name: tmp
+          emptyDir: {}
 ---
 apiVersion: v1
 kind: Service

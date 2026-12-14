@@ -22,6 +22,7 @@ spec:
       securityContext:
         runAsNonRoot: true
         runAsUser: 101
+        runAsGroup: 101
         seccompProfile:
           type: RuntimeDefault
       containers:
@@ -49,14 +50,27 @@ spec:
             periodSeconds: 20
           securityContext:
             allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
             capabilities:
               drop: ["ALL"]
+          volumeMounts:
+            # Nginx PID and temp files
+            - name: tmp
+              mountPath: /tmp
+            # default.conf, rendered from the template at start-up
+            - name: conf
+              mountPath: /etc/nginx/conf.d
           resources:
             requests:
               cpu: 50m
               memory: 64Mi
             limits:
               memory: 128Mi
+      volumes:
+        - name: tmp
+          emptyDir: {}
+        - name: conf
+          emptyDir: {}
 ---
 apiVersion: v1
 kind: Service
