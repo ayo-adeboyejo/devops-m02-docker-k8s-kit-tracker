@@ -3,6 +3,16 @@ upstream api {
     server ${API_UPSTREAM};
 }
 
+# Sign-in and sign-up attempts per client IP
+limit_req_zone $binary_remote_addr zone=auth:10m rate=10r/m;
+limit_req_status 429;
+
+# Keep the scheme the browser used when the ALB terminates TLS in front of Nginx
+map $http_x_forwarded_proto $forwarded_proto {
+    default $http_x_forwarded_proto;
+    ""      $scheme;
+}
+
 server {
     listen 8080;
     server_name _;
@@ -12,9 +22,17 @@ server {
 
     server_tokens off;
 
+    # Client IP from X-Forwarded-For, trusted only from the VPC and the pod network
+    set_real_ip_from 10.0.0.0/16;
+    set_real_ip_from 192.168.0.0/16;
+    real_ip_header X-Forwarded-For;
+    real_ip_recursive on;
+
+    add_header Content-Security-Policy "default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; font-src 'self'; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'" always;
     add_header X-Content-Type-Options "nosniff" always;
     add_header X-Frame-Options "DENY" always;
     add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+    add_header Permissions-Policy "camera=(), microphone=(), geolocation=()" always;
 
     gzip on;
     gzip_types text/css application/javascript application/json;
@@ -23,17 +41,24 @@ server {
         try_files $uri $uri/ /index.html;
     }
 
-    location /api/ {
-        proxy_pass http://api;
-        proxy_set_header Host $host;
-        proxy_set_header X-Real-IP $remote_addr;
-        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-        proxy_set_header X-Forwarded-Proto $scheme;
-        proxy_connect_timeout 5s;
-        proxy_read_timeout 30s;
+    location /fonts/ {
+        expires 30d;
+        add_header Cache-Control "public, immutable" always;
+        add_header X-Content-Type-Options "nosniff" always;
     }
 
-    # Used by the status badge in the UI
+    location ~ ^/api/auth/(login|signup)$ {
+        limit_req zone=auth burst=5 nodelay;
+        proxy_pass http://api;
+        include /etc/nginx/conf.d/proxy-headers.inc;
+    }
+
+    location /api/ {
+        proxy_pass http://api;
+        include /etc/nginx/conf.d/proxy-headers.inc;
+    }
+
+    # Used by the status indicator in the footer
     location = /readyz {
         proxy_pass http://api;
     }
