@@ -394,4 +394,4 @@ kubectl delete namespace kit-tracker        # on control plane (cleans up EBS PV
 
 ## Contact
 
-[![LinkedIn](https://img.shields.io/badge/LinkedIn-Ayodeji-0A66C2?style=for-the-badge&logo=linkedin&logoColor=white)](https://www.linkedin.com/in/<your-profile>)
+[![LinkedIn](https://img.shields.io/badge/LinkedIn-Ayodeji-0A66C2?style=for-the-badge&logo=linkedin&logoColor=white)](https://www.linkedin.com/in/ayodejiadeboyejo)
