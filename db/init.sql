@@ -58,7 +58,27 @@ CREATE TABLE checkouts (
         CHECK (returned_at IS NULL OR returned_at >= checked_out_at)
 );
 
+-- users: accounts that can sign in; passwords are stored only as Argon2 hashes
+CREATE TABLE users (
+    id             INT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    full_name      VARCHAR(100) NOT NULL,
+    email          VARCHAR(255) NOT NULL UNIQUE,      -- stored in lower case by the API
+    password_hash  TEXT         NOT NULL,
+    created_at     TIMESTAMPTZ  NOT NULL DEFAULT now()
+);
+
+-- sessions: one row per signed-in browser; only a SHA-256 of the token is kept
+CREATE TABLE sessions (
+    token_hash  BYTEA       PRIMARY KEY,
+    user_id     INT         NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    created_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+    expires_at  TIMESTAMPTZ NOT NULL
+);
+
 -- indexes
+CREATE INDEX sessions_user_id_idx    ON sessions (user_id);
+CREATE INDEX sessions_expires_at_idx ON sessions (expires_at);
+
 CREATE UNIQUE INDEX checkouts_one_open_per_kit
     ON checkouts (kit_id)
     WHERE returned_at IS NULL;

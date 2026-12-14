@@ -11,6 +11,8 @@ class Config:
     DB_POOL_MIN = int(os.getenv("DB_POOL_MIN", "1"))
     DB_POOL_MAX = int(os.getenv("DB_POOL_MAX", "5"))
 
+    SESSION_DAYS = int(os.getenv("SESSION_DAYS", "7"))
+
     # Local development only: lets Flask serve the frontend folder
     FRONTEND_DIR = os.getenv("FRONTEND_DIR")
 
