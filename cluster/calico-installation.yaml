@@ -1,3 +1,4 @@
+# VXLAN for all pod traffic between nodes
 apiVersion: operator.tigera.io/v1
 kind: Installation
 metadata:

@@ -3,6 +3,9 @@
 # Usage: sudo ./node-bootstrap.sh <hostname>
 set -euo pipefail
 NODE_NAME=${1:?Usage: $0 <hostname>}
+[ "$(id -u)" -eq 0 ] || { echo "Run as root: sudo $0 $NODE_NAME"; exit 1; }
+
+export DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=a
 K8S_MINOR=v1.36
 ECR_PROVIDER_URL=https://artifacts.k8s.io/binaries/cloud-provider-aws/v1.31.0/linux/amd64/ecr-credential-provider-linux-amd64
 
@@ -42,7 +45,7 @@ apt-mark hold kubelet kubeadm kubectl
 crictl config --set runtime-endpoint=unix:///run/containerd/containerd.sock
 
 # The kubelet needs this plugin to turn the node's IAM role into ECR pull credentials.
-
+# v1.31.0: no binary is published for v1.36
 mkdir -p /opt/ecr/bin /etc/kubelet-credential-provider
 curl -fL -o /tmp/ecr-credential-provider "$ECR_PROVIDER_URL"
 if curl -fsL "$ECR_PROVIDER_URL.sha256" -o /tmp/ecr.sha256; then
@@ -67,3 +70,4 @@ echo 'KUBELET_EXTRA_ARGS="--image-credential-provider-config=/etc/kubelet-creden
 systemctl enable kubelet
 
 echo "Node $NODE_NAME ready for kubeadm: $(kubeadm version -o short), $(containerd --version | awk '{print $3}')"
+touch /var/lib/kit-tracker-node-ready

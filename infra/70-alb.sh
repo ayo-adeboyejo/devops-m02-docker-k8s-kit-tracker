@@ -13,9 +13,9 @@ alb_arn() {
 
 case "${1:-}" in
   up)
-    : "${SUBNET_ID:?}" "${SUBNET_B_ID:?}" "${ALB_SG_ID:?}" "${TG_ARN:?}"
+    : "${PUBLIC_SUBNET_A:?}" "${PUBLIC_SUBNET_B:?}" "${PUBLIC_SUBNET_C:?}" "${ALB_SG_ID:?}" "${TG_ARN:?}"
     ALB_ARN=$(aws elbv2 create-load-balancer --name "$ALB_NAME" --type application \
-      --scheme internet-facing --subnets "$SUBNET_ID" "$SUBNET_B_ID" \
+      --scheme internet-facing --subnets "$PUBLIC_SUBNET_A" "$PUBLIC_SUBNET_B" "$PUBLIC_SUBNET_C" \
       --security-groups "$ALB_SG_ID" --tags Key=Project,Value="$PROJECT" \
       --query 'LoadBalancers[0].LoadBalancerArn' --output text)
     aws elbv2 create-listener --load-balancer-arn "$ALB_ARN" --protocol HTTP --port 80 \
