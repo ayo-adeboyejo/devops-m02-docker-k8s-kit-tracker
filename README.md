@@ -11,7 +11,7 @@
 ![Nginx](https://img.shields.io/badge/Nginx-009639?logo=nginx&logoColor=white)
 ![Trivy](https://img.shields.io/badge/Trivy-1904DA?logo=aquasecurity&logoColor=white)
 
-Kit Tracker is a three-tier CRUD application for tracking production kit: what equipment exists, who has it, and when it was checked out and returned. It is built with Flask, PostgreSQL and Nginx, containerised with hardened multi-stage images, run locally with Docker Compose, and deployed to a Kubernetes cluster that I built with kubeadm on AWS EC2: nodes in private subnets across three Availability Zones, behind an Application Load Balancer, with credentials held in AWS Secrets Manager.
+Kit Tracker is a three-tier application for tracking production kit: what equipment exists, who has it, and when it was checked out and returned. Teams sign up and sign in, then work from a shared dashboard. It is built with Flask, PostgreSQL and Nginx, containerised with hardened multi-stage images, run locally with Docker Compose, and deployed to a Kubernetes cluster that I built with kubeadm on AWS EC2: nodes in private subnets across three Availability Zones, behind an Application Load Balancer, with credentials held in AWS Secrets Manager.
 
 **Demo:** [video walkthrough](#) _(link to be added)_
 
@@ -53,6 +53,7 @@ I wanted to solve a real kit-tracking problem in my organisation, and to solidif
 - **AWS foundations:** a VPC with public and private subnets across three AZs, a regional NAT gateway, security groups, IAM roles, IMDSv2 and Session Manager access with no SSH.
 - **Self-managed Kubernetes:** kubeadm, containerd, Calico VXLAN networking and the ECR credential provider.
 - **Kubernetes workloads:** StatefulSet with persistent EBS storage, Deployments with probes, Services and ConfigMaps.
+- **Application security:** Argon2 password hashing, server-side sessions in `HttpOnly` cookies, a Content Security Policy and rate-limited sign-in.
 - **Secrets and security:** AWS Secrets Manager with the External Secrets Operator, etcd encryption at rest, NetworkPolicies, the `restricted` Pod Security level and a least-privilege database user.
 - **Production patterns:** Application Load Balancer, HorizontalPodAutoscaler, self-configuring nodes (EC2 user-data) and infrastructure provisioning captured as scripts.
 
@@ -60,37 +61,24 @@ I wanted to solve a real kit-tracking problem in my organisation, and to solidif
 
 ## Architecture
 
-```mermaid
-flowchart LR
-    user([Browser]) -->|HTTP :80| alb
-    subgraph vpc[VPC 10.0.0.0/16, eu-west-2, three AZs]
-      subgraph public[Public subnets 2a, 2b, 2c]
-        alb[Application Load Balancer]
-      end
-      nat[Regional NAT gateway<br/>spans all three AZs]
-      subgraph private[Private subnets 2a, 2b, 2c: no public IPs]
-        cp[Control plane, 2a<br/>API server, etcd encrypted at rest]
-        subgraph workers[Worker 1, 2b and worker 2, 2c]
-          web[web<br/>Nginx, 2-4 pods, HPA]
-          api[api<br/>Flask + Gunicorn, 2-6 pods, HPA]
-          db[(postgres-0<br/>StatefulSet)]
-          eso[External Secrets<br/>Operator]
-        end
-      end
-      alb -->|NodePort 30080<br/>ALB security group only| web
-      web -->|5000, NetworkPolicy| api
-      api -->|5432, NetworkPolicy| db
-    end
-    db --- ebs[(EBS gp3<br/>encrypted)]
-    workers -. outbound via NAT .-> nat
-    workers -. pull images, node IAM role .-> ecr[(Amazon ECR)]
-    eso -. read one secret, node IAM role .-> sm[(AWS Secrets Manager<br/>kit-tracker/db)]
-    admin([Operator]) -. Session Manager, no SSH .-> cp
-```
+### AWS network and security
+
+![AWS network and security: users reach the ALB through the internet gateway; the ALB and the nodes each sit behind their own security group; nodes run in private subnets across three Availability Zones](docs/architecture-network.svg)
+
+- Only the ALB is reachable from the internet, and its security group admits port 80 from allowed IP addresses only.
+- The nodes have no public IPs. Their security group accepts the NodePort only from the ALB's security group, and Kubernetes ports only from other nodes.
+- Outbound traffic from the private subnets (image pulls, AWS APIs) leaves through the regional NAT gateway. Administration uses Session Manager, with no SSH.
+
+### Service communication within the cluster
+
+![Service communication within the cluster: the web, API and data tiers, the NetworkPolicy-allowed connections between them, and how the database credentials reach the pods](docs/architecture-cluster.svg)
+
+- Traffic flows one way through the tiers: web to API on port 5000, API to Postgres on port 5432. The NetworkPolicies deny everything else, so the web tier cannot reach the database directly.
+- The database credentials come from AWS Secrets Manager through the External Secrets Operator. The API receives only the application user's password; only Postgres receives the superuser's.
 
 | Layer | Component | Kubernetes object | Exposure |
 |---|---|---|---|
-| Entry point | Application Load Balancer, three public subnets | (AWS, outside the cluster) | Port 80, restricted to one IP |
+| Entry point | Application Load Balancer, three public subnets | (AWS, outside the cluster) | Port 80, from allowed IP addresses only |
 | Frontend | Nginx: static files and reverse proxy | Deployment `web`, Service `web` (NodePort 30080) | Only from the ALB security group |
 | Backend | Flask REST API under Gunicorn | Deployment `api`, Service `api` (ClusterIP) | Internal only |
 | Data | PostgreSQL 19 | StatefulSet `postgres`, headless Service, PVC | Internal only |
@@ -99,9 +87,9 @@ flowchart LR
 
 | Area | Tools |
 |---|---|
-| Application | Python 3.13, Flask, Gunicorn, PostgreSQL 19, Nginx (unprivileged, Alpine) |
+| Application | Python 3.13, Flask, Gunicorn, argon2-cffi, PostgreSQL 19, Nginx (unprivileged, Alpine), vanilla JavaScript |
 | Containers | Docker, multi-stage builds, Docker Compose |
-| Security | Trivy (SCA), Bandit (SAST), ECR scan on push, Pod Security admission (`restricted`), Calico NetworkPolicies, etcd encryption at rest |
+| Security | Argon2id password hashing, Content Security Policy, Nginx rate limiting, Trivy (SCA), Bandit (SAST), ECR scan on push, Pod Security admission (`restricted`), Calico NetworkPolicies, etcd encryption at rest |
 | Secrets | AWS Secrets Manager, External Secrets Operator v2.14 |
 | Registry | Amazon ECR (immutable tags, lifecycle policy) |
 | Cloud | AWS EC2 (`c7i-flex.large`), VPC with a regional NAT gateway, IAM, Systems Manager, EBS, Elastic Load Balancing |
@@ -118,6 +106,7 @@ flowchart LR
 ├── db/
 │   ├── app-user.sh           Creates the API's least-privilege database user (runs first)
 │   └── init.sql              Schema, including users and sessions, and seed data
+├── docs/                     Architecture diagrams
 ├── compose.yaml              Local three-tier stack
 ├── .env.example              Template for local development only (.env is never committed)
 ├── infra/                    AWS provisioning, run from a workstation with the AWS CLI
@@ -162,7 +151,7 @@ flowchart LR
 - **Backend:** a Flask REST API with CRUD endpoints for kit, crew, productions and checkouts, sign-up, sign-in and sign-out under `/api/auth`, plus two health endpoints:
   - `/healthz` (liveness): the process is running. It does not touch the database.
   - `/readyz` (readiness): the database is reachable. It returns `503` when it is not.
-- **Database:** PostgreSQL, initialised by `db/init.sql` on first start.
+- **Database:** PostgreSQL, initialised by `db/init.sql` on first start with the schema and demo data: 28 kit items, 6 crew, 4 productions and 14 checkouts, 2 of them overdue. Dates are relative to the day the database is created, so the demo always looks current.
 
 The split between `/healthz` and `/readyz` matters in Kubernetes: a database outage removes API pods from the Service without restarting them, and they rejoin by themselves when the database returns.
 
@@ -221,7 +210,7 @@ docker compose up -d --build
 docker compose ps             # all three services should be healthy
 ```
 
-Open <http://localhost:8080>.
+Open <http://localhost:8080> and create an account.
 
 - **Start-up order:** every service has a healthcheck, and `depends_on: condition: service_healthy` starts the API only once Postgres accepts connections, and Nginx only once the API is ready.
 - **Secrets:** read from `.env`, which Git ignores and which is used only for local development. Required values use `${VAR:?}`, so Compose fails fast if one is missing.
@@ -409,6 +398,16 @@ A Service of `type: LoadBalancer` stays `<pending>` on this cluster, because a k
 - Health checks on `/nginx-health` remove an unhealthy node from rotation within about 20 seconds.
 - The node security group accepts 30080 **only from the ALB's security group**, so the nodes are not reachable from the internet.
 - Inside the cluster, kube-proxy spreads each connection evenly across ready `web` pods on any node (`externalTrafficPolicy: Cluster`).
+- The target group, security groups and cluster do not depend on the ALB, so deleting and recreating it does not affect the app. Each new ALB gets a new DNS name, and users sign in again because the session cookie belongs to the old hostname.
+
+**Allowing another IP address.** The rules live on the ALB's security group, so they survive `session.sh` and ALB recreation:
+
+```bash
+source infra/00-env.sh
+aws ec2 authorize-security-group-ingress --group-id "$ALB_SG_ID" \
+  --ip-permissions "IpProtocol=tcp,FromPort=80,ToPort=80,IpRanges=[{CidrIp=<ip>/32,Description=<who>}]"
+aws ec2 revoke-security-group-ingress --group-id "$ALB_SG_ID" --protocol tcp --port 80 --cidr <ip>/32   # remove
+```
 
 ## Autoscaling
 
@@ -455,7 +454,7 @@ This environment is built to learn and demonstrate the moving parts at low cost.
 | Area | Here | Production |
 |---|---|---|
 | Control plane | Single control-plane node | Three control-plane nodes (stacked etcd) across the AZs, or a managed control plane (EKS) |
-| Traffic | HTTP on port 80, restricted to one IP. Passwords cross the internet unencrypted, which is acceptable only because the ALB admits one IP. | HTTPS on 443 with an ACM certificate, a Route 53 domain, optionally AWS WAF; a Gateway API controller for in-cluster routing. The session cookie becomes `Secure` automatically once the ALB sends `X-Forwarded-Proto: https`. |
+| Traffic | HTTP on port 80, from allowed IP addresses only. Passwords cross the internet unencrypted, which is acceptable only because the ALB admits known addresses. | HTTPS on 443 with an ACM certificate, a Route 53 domain, optionally AWS WAF; a Gateway API controller for in-cluster routing. The session cookie becomes `Secure` automatically once the ALB sends `X-Forwarded-Proto: https`. |
 | Accounts | Open sign-up into one shared team; no email verification or password reset | Invitations or SSO (OIDC), email verification, password reset, and roles |
 | Database | Postgres StatefulSet on one EBS volume. An EBS volume lives in one AZ, so the database cannot move if that AZ or its worker fails. | Amazon RDS Multi-AZ, with automated backups, failover and managed password rotation |
 | Backups | None | Scheduled `pg_dump` or snapshots to encrypted S3, with tested restores |
@@ -495,6 +494,18 @@ This environment is built to learn and demonstrate the moving parts at low cost.
 
 **Problem:** `t3.medium` was rejected as not eligible.
 **Fix:** `c7i-flex.large` meets kubeadm's minimum of 2 vCPU and 2 GiB and is allowed on the plan.
+
+### Nginx would not start in Kubernetes, but worked in Compose
+
+**Problem:** the 1.1.0 web image moved shared proxy settings into `/etc/nginx/conf.d/proxy-headers.inc`. It worked under Compose, but on the cluster Nginx would have failed with a missing include.
+**Cause:** with a read-only root filesystem, the pod mounts an empty `emptyDir` over `/etc/nginx/conf.d` so Nginx can write its rendered config. The mount hides anything the image put there. Compose has no such mount.
+**Fix:** the include lives in `/etc/nginx/snippets/`, outside the mounted folder. Caught before the images were pushed, which mattered because ECR tags are immutable.
+
+### ALB recreated too quickly
+
+**Problem:** `70-alb.sh down` followed straight away by `up` failed with `TargetGroupAssociationLimit`.
+**Cause:** AWS reports the load balancer as deleted slightly before it releases the target group.
+**Fix:** wait until `describe-target-groups` shows no load balancer attached, then run `up` again. It reuses the ALB it already created, because the name is the same.
 
 ### Self-signed kubelet certificates and metrics-server
 
