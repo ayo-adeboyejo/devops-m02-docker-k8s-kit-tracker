@@ -22,7 +22,7 @@ case "${1:-}" in
       --default-actions Type=forward,TargetGroupArn="$TG_ARN" >/dev/null
     echo "Waiting for the ALB to become active..."
     aws elbv2 wait load-balancer-available --load-balancer-arns "$ALB_ARN"
-    "$0" status
+    ./70-alb.sh status
     ;;
   down)
     ALB_ARN=$(alb_arn)
