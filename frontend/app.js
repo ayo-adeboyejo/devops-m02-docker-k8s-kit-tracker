@@ -396,9 +396,9 @@ function landingPage() {
         rings(620),
         el("div", { class: "hero-copy" },
           el("p", { class: "eyebrow" }, "Equipment tracking for production teams"),
-          el("h1", {}, "Know where every piece of kit is."),
-          el("p", {}, "Check cameras, mics and lights out to crew, see what each production has, " +
-            "and catch overdue items before the next shoot."),
+          el("h1", {}, "Never lose track of your kit."),
+          el("p", {}, "Assign cameras, mics, and lights to crew in seconds, track gear by production, " +
+            "and spot overdue returns before call time."),
           el("div", { class: "hero-ctas" },
             el("a", { class: "btn btn-accent btn-lg", href: "#/signup" }, "Create your account", icon("arrow", 18, 2.2)),
             el("a", { class: "btn btn-hero-outline btn-lg", href: "#/signin" }, "Sign in"))),
@@ -414,8 +414,8 @@ function landingPage() {
           previewRow("Zoom F8n Pro Recorder", "KT-0009", "available"))),
 
       el("div", { class: "features" },
-        feature("logo", "Every item in one list",
-          "Asset tags, categories and status for all your kit, so nobody has to ask who has the spare lens."),
+        feature("logo", "Filter by asset tag, category, or live status",
+          "Locate the spare lens without asking around, and see who has it and when it's due back."),
         feature("arrow", "Check out in seconds",
           "Pick the item, the crew member and the production. Returns put it straight back on the shelf."),
         feature("clock", "Catch overdue kit early",
