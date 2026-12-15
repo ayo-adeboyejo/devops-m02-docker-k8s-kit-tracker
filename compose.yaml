@@ -58,7 +58,7 @@ services:
 
   web:
     build: ./frontend
-    image: kit-tracker-web:${WEB_TAG:-1.1.0}
+    image: kit-tracker-web:${WEB_TAG:-1.1.1}
     environment:
       API_UPSTREAM: api:5000
     ports:

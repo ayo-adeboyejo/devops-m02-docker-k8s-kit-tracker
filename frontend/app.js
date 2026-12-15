@@ -1,7 +1,7 @@
 // Kit Tracker frontend: routing, pages and API calls
 "use strict";
 
-const VERSION = "1.1.0";
+const VERSION = "1.1.1";
 const PAGE_SIZE = 12;
 const DASHBOARD_CARDS = 6;
 const CATEGORIES = ["camera", "audio", "lighting", "computing", "comms", "other"];
